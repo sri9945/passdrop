@@ -1,0 +1,6 @@
+{
+  "name": "Passdrop",
+  "description": "Elegant password-keyed copy and paste tool to store and retrieve text, images, and files without overwriting existing passwords.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
