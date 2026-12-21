@@ -245,6 +245,12 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+// Health check for automatic backend detection
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, mode: 'node' });
+});
+
 // Check whether a password is already stored (never lists passwords)
 app.get('/api/drops/check', (req: Request, res: Response) => {
   const raw = typeof req.query.password === 'string' ? req.query.password : '';

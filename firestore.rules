@@ -1,0 +1,164 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidKeyHash(keyHash) {
+      return keyHash is string
+        && keyHash.size() == 64
+        && keyHash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDrop(data, keyHash) {
+      return data.keys().hasAll([
+          'keyHash',
+          'label',
+          'content',
+          'createdAt',
+          'textBytes',
+          'fileCount',
+          'totalBytes',
+          'accessToken'
+        ])
+        && data.keys().hasOnly([
+          'keyHash',
+          'label',
+          'content',
+          'createdAt',
+          'textBytes',
+          'fileCount',
+          'totalBytes',
+          'accessToken'
+        ])
+        && data.keyHash is string
+        && data.keyHash == keyHash
+        && data.label is string
+        && data.label.size() <= 120
+        && data.content is string
+        && data.content.size() <= 500000
+        && data.createdAt == request.time
+        && data.textBytes is int
+        && data.textBytes >= 0
+        && data.textBytes <= 600000
+        && data.fileCount is int
+        && data.fileCount >= 0
+        && data.fileCount <= 10
+        && data.totalBytes is int
+        && data.totalBytes >= 0
+        && data.totalBytes <= 10000000
+        && data.accessToken is string
+        && data.accessToken.size() >= 32
+        && data.accessToken.size() <= 64
+        && data.accessToken.matches('^[a-f0-9]+$');
+    }
+
+    function isValidDropFile(data, fileId) {
+      return data.keys().hasAll([
+          'id',
+          'originalName',
+          'mimeType',
+          'size',
+          'chunkCount',
+          'isPreviewableImage'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'originalName',
+          'mimeType',
+          'size',
+          'chunkCount',
+          'isPreviewableImage'
+        ])
+        && data.id is string
+        && data.id == fileId
+        && data.originalName is string
+        && data.originalName.size() >= 1
+        && data.originalName.size() <= 180
+        && data.mimeType is string
+        && data.mimeType.size() >= 1
+        && data.mimeType.size() <= 128
+        && data.size is int
+        && data.size >= 0
+        && data.size <= 4194304
+        && data.chunkCount is int
+        && data.chunkCount >= 1
+        && data.chunkCount <= 15
+        && data.isPreviewableImage is bool;
+    }
+
+    function isValidDropChunk(data, chunkId) {
+      return data.keys().hasAll(['index', 'data'])
+        && data.keys().hasOnly(['index', 'data'])
+        && chunkId.matches('^[0-9]{1,2}$')
+        && data.index is int
+        && data.index >= 0
+        && data.index < 15
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 600000;
+    }
+
+    // Password-keyed drops (no visitor login by design; never listable, never overwritable)
+    match /drops/{keyHash} {
+      allow get: if isValidKeyHash(keyHash);
+      allow list: if false;
+      allow create: if isValidKeyHash(keyHash)
+        && isValidDrop(incoming(), keyHash)
+        && !exists(/databases/$(database)/documents/drops/$(keyHash));
+      allow update: if false;
+      allow delete: if isValidKeyHash(keyHash);
+
+      match /files/{fileId} {
+        allow get: if isValidKeyHash(keyHash)
+          && isValidId(fileId)
+          && exists(/databases/$(database)/documents/drops/$(keyHash));
+        allow list: if isValidKeyHash(keyHash)
+          && exists(/databases/$(database)/documents/drops/$(keyHash));
+        allow create: if isValidKeyHash(keyHash)
+          && isValidId(fileId)
+          && isValidDropFile(incoming(), fileId)
+          && exists(/databases/$(database)/documents/drops/$(keyHash))
+          && !exists(/databases/$(database)/documents/drops/$(keyHash)/files/$(fileId));
+        allow update: if false;
+        allow delete: if isValidKeyHash(keyHash)
+          && isValidId(fileId)
+          && exists(/databases/$(database)/documents/drops/$(keyHash));
+
+        match /chunks/{chunkId} {
+          allow get: if isValidKeyHash(keyHash)
+            && isValidId(fileId)
+            && isValidId(chunkId)
+            && exists(/databases/$(database)/documents/drops/$(keyHash)/files/$(fileId));
+          allow list: if isValidKeyHash(keyHash)
+            && isValidId(fileId)
+            && exists(/databases/$(database)/documents/drops/$(keyHash)/files/$(fileId));
+          allow create: if isValidKeyHash(keyHash)
+            && isValidId(fileId)
+            && isValidId(chunkId)
+            && isValidDropChunk(incoming(), chunkId)
+            && exists(/databases/$(database)/documents/drops/$(keyHash)/files/$(fileId))
+            && !exists(/databases/$(database)/documents/drops/$(keyHash)/files/$(fileId)/chunks/$(chunkId));
+          allow update: if false;
+          allow delete: if isValidKeyHash(keyHash)
+            && isValidId(fileId)
+            && isValidId(chunkId);
+        }
+      }
+    }
+  }
+}

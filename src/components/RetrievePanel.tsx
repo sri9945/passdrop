@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { DropFileMeta, RetrievedDrop } from '../types.ts';
+import { NotFoundError, deleteDrop, retrieveDrop } from '../lib/storage.ts';
 import {
   copyTextToClipboard,
   formatBytes,
@@ -142,35 +143,16 @@ export function RetrievePanel({
 
     setIsLoading(true);
     try {
-      const response = await fetch('/api/drops/retrieve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: trimmed }),
-      });
-
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      } & Partial<RetrievedDrop>;
-
-      if (!response.ok || !data.id || !data.accessToken) {
-        setLookupError('Not found');
-        return;
-      }
-
-      onSetActiveDrop({
-        id: data.id,
-        label: data.label || '',
-        content: typeof data.content === 'string' ? data.content : '',
-        createdAt: data.createdAt || new Date().toISOString(),
-        textBytes: data.textBytes || 0,
-        totalBytes: data.totalBytes || 0,
-        accessToken: data.accessToken,
-        files: Array.isArray(data.files) ? data.files : [],
-      });
+      const drop = await retrieveDrop(trimmed);
+      onSetActiveDrop(drop);
       setConfirmDelete(false);
       setDeleteError(null);
-    } catch {
-      setLookupError('Network error');
+    } catch (err) {
+      if (err instanceof NotFoundError) {
+        setLookupError('Not found');
+      } else {
+        setLookupError('Network error');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -190,22 +172,13 @@ export function RetrievePanel({
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const res = await fetch(`/api/drops/${encodeURIComponent(activeDrop.id)}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${activeDrop.accessToken}`,
-        },
-      });
-      if (!res.ok) {
-        setDeleteError('Delete failed');
-        return;
-      }
+      await deleteDrop(activeDrop.id, activeDrop.accessToken);
       onSetActiveDrop(null);
       setLookupPassword('');
       setConfirmDelete(false);
       setDeletedNotice(true);
     } catch {
-      setDeleteError('Network error');
+      setDeleteError('Delete failed');
     } finally {
       setIsDeleting(false);
     }

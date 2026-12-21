@@ -20,6 +20,13 @@ import {
 } from 'lucide-react';
 import type { PasswordAvailability, RetrievedDrop, StoredDropSummary } from '../types.ts';
 import {
+  MAX_FILES_PER_DROP,
+  MAX_FILE_SIZE_BYTES,
+  PasswordExistsError,
+  checkPasswordAvailable,
+  createDrop,
+} from '../lib/storage.ts';
+import {
   copyTextToClipboard,
   formatBytes,
   formatDropSummaryParts,
@@ -27,8 +34,7 @@ import {
   getFileExtensionLabel,
 } from '../utils/format.ts';
 
-const MAX_FILES = 10;
-const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+const MAX_FILES = MAX_FILES_PER_DROP;
 const MAX_PASSWORD_LENGTH = 120;
 
 interface AttachedItem {
@@ -115,21 +121,13 @@ export function SendPanel({ onOpenRetrieved }: SendPanelProps) {
 
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(
-          `/api/drops/check?password=${encodeURIComponent(trimmed)}`,
-          { signal: controller.signal }
-        );
-        if (!res.ok) {
-          setAvailability({ state: 'idle' });
-          return;
-        }
-        const data = (await res.json()) as { available?: boolean };
-        if (data.available === false) {
+        const available = await checkPasswordAvailable(trimmed, controller.signal);
+        if (!available) {
           setAvailability({
             state: 'taken',
             message: 'Already exists',
           });
-        } else if (data.available === true) {
+        } else {
           setAvailability({
             state: 'available',
             message: 'Available',
@@ -163,7 +161,7 @@ export function SendPanel({ onOpenRetrieved }: SendPanelProps) {
           break;
         }
         if (file.size > MAX_FILE_SIZE_BYTES) {
-          errors.push(`${file.name} exceeds 25 MB`);
+          errors.push(`${file.name} exceeds 4 MB`);
           continue;
         }
         const isSafeImage =
@@ -283,54 +281,33 @@ export function SendPanel({ onOpenRetrieved }: SendPanelProps) {
       return;
     }
 
-    const formData = new FormData();
-    formData.append('password', trimmedPassword);
-    if (label.trim()) formData.append('label', label.trim());
-    formData.append('content', content);
-    for (const item of attachments) {
-      formData.append('files', item.file, item.file.name);
-    }
-
     setIsSubmitting(true);
     try {
-      const response = await fetch('/api/drops', {
-        method: 'POST',
-        body: formData,
+      const summary = await createDrop({
+        password: trimmedPassword,
+        label: label.trim(),
+        content,
+        files: attachments.map((item) => item.file),
       });
-      const payload = (await response.json().catch(() => ({}))) as {
-        code?: string;
-        error?: string;
-      } & Partial<StoredDropSummary>;
 
-      if (response.status === 409 || payload.code === 'PASSWORD_EXISTS') {
+      setSavedReceipt({
+        summary,
+        password: trimmedPassword,
+        content,
+      });
+    } catch (err) {
+      if (err instanceof PasswordExistsError) {
         setAvailability({ state: 'taken', message: 'Already exists' });
         setSubmitError('Already exists — choose another');
         passwordInputRef.current?.focus();
         passwordInputRef.current?.select();
-        return;
+      } else {
+        const msg =
+          err instanceof Error && !err.message.startsWith('{')
+            ? err.message
+            : 'Failed to save';
+        setSubmitError(msg);
       }
-
-      if (!response.ok || !payload.id || !payload.accessToken) {
-        setSubmitError(payload.error || 'Failed to save');
-        return;
-      }
-
-      setSavedReceipt({
-        summary: {
-          id: payload.id,
-          label: payload.label || '',
-          createdAt: payload.createdAt || new Date().toISOString(),
-          textBytes: payload.textBytes || 0,
-          fileCount: payload.fileCount || 0,
-          totalBytes: payload.totalBytes || 0,
-          accessToken: payload.accessToken,
-          files: Array.isArray(payload.files) ? payload.files : [],
-        },
-        password: trimmedPassword,
-        content,
-      });
-    } catch {
-      setSubmitError('Network error');
     } finally {
       setIsSubmitting(false);
     }

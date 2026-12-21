@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "Drop": {
+      "title": "Drop",
+      "description": "An immutable password-keyed copy-paste record indexed by the SHA-256 hex hash of the exact password.",
+      "type": "object",
+      "properties": {
+        "keyHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 lowercase hex digest of the drop password."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional short title for the drop."
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "Plain text or code content."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "textBytes": {
+          "type": "number",
+          "description": "UTF-8 byte length of text content."
+        },
+        "fileCount": {
+          "type": "number",
+          "description": "Number of attached files (0 to 10)."
+        },
+        "totalBytes": {
+          "type": "number",
+          "description": "Combined byte size of text and attached files."
+        },
+        "accessToken": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Random hex token generated on creation."
+        }
+      },
+      "required": [
+        "keyHash",
+        "label",
+        "content",
+        "createdAt",
+        "textBytes",
+        "fileCount",
+        "totalBytes",
+        "accessToken"
+      ]
+    },
+    "DropFile": {
+      "title": "DropFile",
+      "description": "Metadata for an attached image or binary file belonging to a Drop.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique file identifier."
+        },
+        "originalName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Sanitized original filename."
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "MIME type of the file."
+        },
+        "size": {
+          "type": "number",
+          "description": "Raw binary size in bytes (max 4 MB)."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of base64 chunks (1 to 15)."
+        },
+        "isPreviewableImage": {
+          "type": "boolean",
+          "description": "True only for safe raster image formats."
+        }
+      },
+      "required": [
+        "id",
+        "originalName",
+        "mimeType",
+        "size",
+        "chunkCount",
+        "isPreviewableImage"
+      ]
+    },
+    "DropChunk": {
+      "title": "DropChunk",
+      "description": "A single base64-encoded binary slice of a DropFile.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Zero-based chunk index (0 to 14)."
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600000,
+          "description": "Base64-encoded slice of the file bytes."
+        }
+      },
+      "required": [
+        "index",
+        "data"
+      ]
+    }
+  },
+  "firestore": {
+    "/drops/{keyHash}": {
+      "schema": {
+        "$ref": "#/entities/Drop"
+      },
+      "description": "Password-keyed drops indexed by SHA-256 hex digest. No listing allowed; immutable once created."
+    },
+    "/drops/{keyHash}/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/DropFile"
+      },
+      "description": "File metadata entries for a parent drop."
+    },
+    "/drops/{keyHash}/files/{fileId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/DropChunk"
+      },
+      "description": "Ordered base64 binary chunks reconstructing a DropFile."
+    }
+  }
+}
